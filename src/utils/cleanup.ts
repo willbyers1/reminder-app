@@ -25,3 +25,32 @@ export function runAutoCleanup(currentItems?: DropItem[]): CleanupResult {
       continue;
     }
 
+    // Permanent items (expiresAt === null) NEVER expire
+    if (item.expiresAt === null) {
+      remainingItems.push(item);
+      continue;
+    }
+
+    // Check expiration timestamp
+    if (item.expiresAt <= now) {
+      removedItems.push(item);
+    } else {
+      remainingItems.push(item);
+    }
+  }
+
+  if (removedItems.length > 0) {
+    saveItems(remainingItems);
+
+    const stats = loadStats();
+    stats.totalAutoCleaned += removedItems.length;
+    stats.lastCleanedAt = now;
+    saveStats(stats);
+  }
+
+  return {
+    removedCount: removedItems.length,
+    remainingItems,
+    removedItems,
+  };
+}
