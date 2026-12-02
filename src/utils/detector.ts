@@ -86,3 +86,103 @@ export function detectUrl(text: string): { isUrl: boolean; normalizedUrl?: strin
         domain: hostname,
       };
     }
+  } catch {
+    // Check if it's a domain-like string (e.g. google.com, sub.domain.co.uk/path)
+    const domainRegex = /^[a-zA-Z0-9][-a-zA-Z0-9]*(\.[a-zA-Z0-9][-a-zA-Z0-9]*)+\.[a-zA-Z]{2,}(:\d+)?(\/[^\s]*)?$/;
+    if (domainRegex.test(trimmed)) {
+      try {
+        const url = new URL(`https://${trimmed}`);
+        return {
+          isUrl: true,
+          normalizedUrl: url.toString(),
+          domain: url.hostname.replace(/^www\./, ''),
+        };
+      } catch {
+        return { isUrl: false };
+      }
+    }
+  }
+
+  return { isUrl: false };
+}
+
+/**
+ * Auto-detects category and generates relevant metadata
+ */
+export function detectCategory(text: string): { category: DropCategory; meta: DropMetadata } {
+  const ibanCheck = detectIban(text);
+  if (ibanCheck.isIban) {
+    return {
+      category: 'iban',
+      meta: {
+        rawIban: ibanCheck.rawIban,
+        formattedIban: ibanCheck.formatted,
+        bankName: ibanCheck.bankName,
+      },
+    };
+  }
+
+  const urlCheck = detectUrl(text);
+  if (urlCheck.isUrl) {
+    return {
+      category: 'link',
+      meta: {
+        domain: urlCheck.domain,
+        title: urlCheck.domain,
+      },
+    };
+  }
+
+  return {
+    category: 'note',
+    meta: {},
+  };
+}
+
+/**
+ * Calculates expiration timestamp in milliseconds from a preset
+ */
+export function calculateExpiresAt(preset: ExpirationPreset, fromTime: number = Date.now()): number | null {
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+
+  switch (preset) {
+    case '24h':
+      return fromTime + 1 * DAY;
+    case '3d':
+      return fromTime + 3 * DAY;
+    case '7d':
+      return fromTime + 7 * DAY;
+    case 'never':
+      return null;
+    default:
+      return fromTime + 3 * DAY;
+  }
+}
+
+/**
+ * Formats time remaining for a card badge
+ */
+export function formatTimeRemaining(
+  expiresAt: number | null,
+  isPinned: boolean,
+  now: number = Date.now()
+): { label: string; isUrgent: boolean; progressPercent: number; isPermanent: boolean } {
+  if (isPinned) {
+    return {
+      label: 'Pinned',
+      isUrgent: false,
+      progressPercent: 100,
+      isPermanent: true,
+    };
+  }
+
+  if (expiresAt === null) {
+    return {
+      label: 'Permanent',
+      isUrgent: false,
+      progressPercent: 100,
+      isPermanent: true,
+    };
+  }
+
