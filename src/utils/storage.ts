@@ -86,3 +86,77 @@ export function saveItems(items: DropItem[]): void {
   }
 }
 
+export function loadStats(): ShelfStats {
+  const defaultStats: ShelfStats = {
+    totalCreated: INITIAL_DEMO_DROPS.length,
+    totalAutoCleaned: 0,
+    lastCleanedAt: null,
+  };
+
+  try {
+    const raw = localStorage.getItem(STATS_KEY);
+    if (!raw) return defaultStats;
+    return { ...defaultStats, ...JSON.parse(raw) };
+  } catch {
+    return defaultStats;
+  }
+}
+
+export function saveStats(stats: ShelfStats): void {
+  try {
+    localStorage.setItem(STATS_KEY, JSON.stringify(stats));
+  } catch (err) {
+    console.warn('Could not save stats', err);
+  }
+}
+
+export function exportShelfAsJSON(): string {
+  const items = loadItems();
+  const stats = loadStats();
+  const exportPayload = {
+    app: 'QuickDrop',
+    exportedAt: new Date().toISOString(),
+    version: 1,
+    stats,
+    items,
+  };
+  return JSON.stringify(exportPayload, null, 2);
+}
+
+export function importShelfFromJSON(jsonString: string): { success: boolean; count: number; error?: string } {
+  try {
+    const parsed = JSON.parse(jsonString);
+    if (!parsed || !Array.isArray(parsed.items)) {
+      return { success: false, count: 0, error: 'Invalid JSON format: missing items array' };
+    }
+
+    const currentItems = loadItems();
+    const existingIds = new Set(currentItems.map((i) => i.id));
+    const newItems: DropItem[] = [];
+
+    for (const item of parsed.items) {
+      if (item && item.content) {
+        const id = item.id && !existingIds.has(item.id) ? item.id : `drop-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        const detection = detectCategory(item.content);
+        const importedItem: DropItem = {
+          id,
+          content: String(item.content),
+          category: item.category || detection.category,
+          createdAt: typeof item.createdAt === 'number' ? item.createdAt : Date.now(),
+          expiresAt: typeof item.expiresAt === 'number' || item.expiresAt === null ? item.expiresAt : calculateExpiresAt('3d'),
+          expirationPreset: item.expirationPreset || '3d',
+          isPinned: Boolean(item.isPinned),
+          meta: item.meta || detection.meta,
+        };
+        newItems.push(importedItem);
+        existingIds.add(id);
+      }
+    }
+
+    const merged = [...newItems, ...currentItems];
+    saveItems(merged);
+    return { success: true, count: newItems.length };
+  } catch (err) {
+    return { success: false, count: 0, error: (err as Error).message };
+  }
+}
