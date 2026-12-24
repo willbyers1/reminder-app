@@ -186,3 +186,39 @@ export function formatTimeRemaining(
     };
   }
 
+  const diffMs = expiresAt - now;
+
+  if (diffMs <= 0) {
+    return {
+      label: 'Expired',
+      isUrgent: true,
+      progressPercent: 0,
+      isPermanent: false,
+    };
+  }
+
+  const diffMins = Math.floor(diffMs / (60 * 1000));
+  const diffHours = Math.floor(diffMs / (60 * 60 * 1000));
+  const diffDays = Math.floor(diffMs / (24 * 60 * 60 * 1000));
+
+  let label = '';
+  if (diffDays >= 1) {
+    label = `${diffDays}d ${diffHours % 24}h left`;
+  } else if (diffHours >= 1) {
+    label = `Expires in ${diffHours}h`;
+  } else if (diffMins > 0) {
+    label = `Expires in ${diffMins}m`;
+  } else {
+    label = 'Expires in < 1m';
+  }
+
+  // Calculate approximate percentage of lifespan (capped at 100%)
+  const isUrgent = diffHours < 3; // less than 3 hours remaining is urgent
+
+  return {
+    label,
+    isUrgent,
+    progressPercent: Math.min(100, Math.max(5, (diffMs / (3 * 24 * 3600 * 1000)) * 100)),
+    isPermanent: false,
+  };
+}
