@@ -79,3 +79,123 @@ export function useQuickDrop() {
           if (cleanup.removedCount > 0) {
             setStats(loadStats());
             showToast(
+              `Cleaned up ${cleanup.removedCount} expired drop${cleanup.removedCount > 1 ? 's' : ''}`,
+              'info'
+            );
+            return cleanup.remainingItems;
+          }
+          return prev;
+        });
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [showToast]);
+
+  // Multi-tab storage synchronization
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === 'quickdrop_items_v1') {
+        setItems(loadItems());
+      }
+      if (e.key === 'quickdrop_stats_v1') {
+        setStats(loadStats());
+      }
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
+
+  // Add a new drop
+  const addDrop = useCallback(
+    (content: string, category: DropCategory, expirationPreset: ExpirationPreset) => {
+      const createdAt = Date.now();
+      const expiresAt = calculateExpiresAt(expirationPreset, createdAt);
+      const detection = detectCategory(content);
+
+      const newItem: DropItem = {
+        id: `drop-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        content,
+        category,
+        createdAt,
+        expiresAt,
+        expirationPreset,
+        isPinned: expirationPreset === 'never',
+        meta: detection.meta,
+      };
+
+      setItems((prev) => {
+        const next = [newItem, ...prev];
+        saveItems(next);
+        return next;
+      });
+
+      setStats((prev) => {
+        const updated = {
+          ...prev,
+          totalCreated: prev.totalCreated + 1,
+        };
+        saveStats(updated);
+        return updated;
+      });
+    },
+    []
+  );
+
+  // Toggle Pin on an item
+  const togglePin = useCallback(
+    (id: string) => {
+      setItems((prev) => {
+        const next = prev.map((item) => {
+          if (item.id === id) {
+            const nextPinned = !item.isPinned;
+            showToast(nextPinned ? 'Drop pinned (Never auto-purges)' : 'Drop unpinned', 'info');
+            return {
+              ...item,
+              isPinned: nextPinned,
+            };
+          }
+          return item;
+        });
+        saveItems(next);
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  // Delete an item with Undo capability
+  const deleteDrop = useCallback(
+    (id: string) => {
+      setItems((prev) => {
+        const target = prev.find((i) => i.id === id);
+        if (target) {
+          lastDeletedRef.current = target;
+        }
+
+        const next = prev.filter((item) => item.id !== id);
+        saveItems(next);
+
+        showToast('Item deleted from shelf', 'info', {
+          label: 'Undo',
+          onClick: () => {
+            if (lastDeletedRef.current) {
+              const restored = lastDeletedRef.current;
+              setItems((current) => {
+                const updated = [restored, ...current];
+                saveItems(updated);
+                return updated;
+              });
+              lastDeletedRef.current = null;
+              showToast('Drop restored!', 'success');
+            }
+          },
+        });
+
+        return next;
+      });
+    },
+    [showToast]
+  );
