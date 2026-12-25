@@ -199,3 +199,116 @@ export function useQuickDrop() {
     },
     [showToast]
   );
+
+  // Manual trigger for auto-cleanup scan
+  const triggerCleanupNow = useCallback(() => {
+    setItems((prev) => {
+      const cleanup = runAutoCleanup(prev);
+      setStats(loadStats());
+      if (cleanup.removedCount > 0) {
+        showToast(
+          `Cleaned up ${cleanup.removedCount} expired drop${cleanup.removedCount > 1 ? 's' : ''}`,
+          'success'
+        );
+        return cleanup.remainingItems;
+      } else {
+        showToast('Shelf is clean! No expired drops found.', 'info');
+        return prev;
+      }
+    });
+  }, [showToast]);
+
+  // Purge all expired non-pinned items explicitly
+  const clearExpiredDrops = useCallback(() => {
+    setItems((prev) => {
+      const nowTs = Date.now();
+      const expired = prev.filter((i) => !i.isPinned && i.expiresAt !== null && i.expiresAt <= nowTs);
+      if (expired.length === 0) {
+        showToast('No expired drops to purge', 'info');
+        return prev;
+      }
+      const remaining = prev.filter((i) => i.isPinned || i.expiresAt === null || i.expiresAt > nowTs);
+      saveItems(remaining);
+      setStats((st) => {
+        const nextSt = {
+          ...st,
+          totalAutoCleaned: st.totalAutoCleaned + expired.length,
+          lastCleanedAt: nowTs,
+        };
+        saveStats(nextSt);
+        return nextSt;
+      });
+      showToast(`Purged ${expired.length} expired drop${expired.length > 1 ? 's' : ''}`, 'success');
+      return remaining;
+    });
+  }, [showToast]);
+
+  const reloadItems = useCallback(() => {
+    setItems(loadItems());
+    setStats(loadStats());
+  }, []);
+
+  // Category counts
+  const counts = useMemo(() => {
+    const res = {
+      all: items.length,
+      link: 0,
+      iban: 0,
+      note: 0,
+      pinned: 0,
+    };
+
+    for (const item of items) {
+      if (item.category === 'link') res.link++;
+      if (item.category === 'iban') res.iban++;
+      if (item.category === 'note') res.note++;
+      if (item.isPinned) res.pinned++;
+    }
+
+    return res;
+  }, [items]);
+
+  // Filtered & Sorted items
+  const filteredItems = useMemo(() => {
+    let result = [...items];
+
+    // 1. Category Filter
+    if (activeFilter === 'pinned') {
+      result = result.filter((i) => i.isPinned);
+    } else if (activeFilter !== 'all') {
+      result = result.filter((i) => i.category === activeFilter);
+    }
+
+    // 2. Search Query (matches content, domain, bankName, or rawIban)
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase().trim();
+      result = result.filter((item) => {
+        if (item.content.toLowerCase().includes(query)) return true;
+        if (item.meta?.domain && item.meta.domain.toLowerCase().includes(query)) return true;
+        if (item.meta?.bankName && item.meta.bankName.toLowerCase().includes(query)) return true;
+        if (item.meta?.rawIban && item.meta.rawIban.toLowerCase().includes(query)) return true;
+        return false;
+      });
+    }
+
+    // 3. Sorting
+    result.sort((a, b) => {
+      if (sortOption === 'expiring_soon') {
+        // Pinned and permanent go last in expiring soon
+        const aExpires = a.isPinned || a.expiresAt === null ? Number.MAX_SAFE_INTEGER : a.expiresAt;
+        const bExpires = b.isPinned || b.expiresAt === null ? Number.MAX_SAFE_INTEGER : b.expiresAt;
+        if (aExpires !== bExpires) return aExpires - bExpires;
+        return b.createdAt - a.createdAt;
+      }
+      if (sortOption === 'newest') {
+        return b.createdAt - a.createdAt;
+      }
+      if (sortOption === 'oldest') {
+        return a.createdAt - b.createdAt;
+      }
+      return 0;
+    });
+
+    return result;
+  }, [items, activeFilter, searchQuery, sortOption]);
+
